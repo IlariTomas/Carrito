@@ -11,18 +11,26 @@ CREATE TABLE producto (
 CREATE TABLE usuario (
     id_usuario SERIAL PRIMARY KEY,
     nombre_usuario VARCHAR(50) NOT NULL,
-    email VARCHAR(255) UNIQUE NOT NULL
+    email VARCHAR(255) UNIQUE NOT NULL,
+    admin BOOLEAN NOT NULL DEFAULT FALSE,
+    fecha_registro TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
 );
 
 CREATE TABLE venta (
-    id_venta SERIAL PRIMARY KEY,
-    id_producto INT NOT NULL,
     id_usuario INT NOT NULL,
-    cantidad INT NOT NULL,
-    total DECIMAL(10,2) NOT NULL,
+    id_venta SERIAL PRIMARY KEY,
+    total DECIMAL(10,2),
     fecha TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
-    FOREIGN KEY (id_producto) REFERENCES producto(id_producto),
     FOREIGN KEY (id_usuario) REFERENCES usuario(id_usuario)
+);
+
+CREATE TABLE venta_detalle (
+    id_venta_detalle SERIAL PRIMARY KEY,
+    id_venta INT NOT NULL,
+    id_producto INT NOT NULL,
+    cantidad INT NOT NULL,
+    FOREIGN KEY (id_venta) REFERENCES venta(id_venta),
+    FOREIGN KEY (id_producto) REFERENCES producto(id_producto)
 );
 
 CREATE TABLE carrito (

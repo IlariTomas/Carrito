@@ -2,7 +2,6 @@ package handle
 
 import (
 	"context"
-	"fmt"
 	"net/http"
 	"strconv"
 
@@ -42,20 +41,20 @@ func createVentaHandler(queries *sqlc.Queries) http.HandlerFunc {
 			views.AlertError("El carrito está vacío o hubo un error").Render(ctx, w)
 			return
 		}
+		idVenta, err := queries.CreateVenta(ctx, int32(userID))
+		if err != nil {
+			views.AlertError("Error procesando la compra").Render(ctx, w)
+			return
+		}
 
 		for _, item := range cartItems {
-			precioFloat, _ := strconv.ParseFloat(item.Precio, 64)
-			totalLinea := precioFloat * float64(item.Cantidad)
-
-			// Creamos la venta usando los parámetros de TU query
-			ventaParams := sqlc.CreateVentaParams{
+			ventaParams := sqlc.CreateVentaDetalleParams{
+				IDVenta:    idVenta,
 				IDProducto: item.IDProducto,
-				IDUsuario:  int32(userID),
 				Cantidad:   item.Cantidad,
-				Total:      fmt.Sprintf("%.2f", totalLinea),
 			}
 
-			_, err := queries.CreateVenta(ctx, ventaParams)
+			_, err := queries.CreateVentaDetalle(ctx, ventaParams)
 			if err != nil {
 				views.AlertError("Error procesando la compra").Render(ctx, w)
 				return
@@ -88,6 +87,11 @@ func listVentasHandler(queries *sqlc.Queries) http.HandlerFunc {
 			return
 		}
 
-		views.SalesList(ventas).Render(r.Context(), w)
+		ventasAgrupadas := agruparVentas(ventas)
+		header := GetHeaderState(r, queries)
+		if err := views.SalesList(ventasAgrupadas, header).Render(r.Context(), w); err != nil {
+			http.Error(w, "Error al renderizar la vista", http.StatusInternalServerError)
+		}
+
 	}
 }

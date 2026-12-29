@@ -183,7 +183,7 @@ func carritoScript() templ.Component {
 			templ_7745c5c3_Var9 = templ.NopComponent
 		}
 		ctx = templ.ClearChildren(ctx)
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 11, "<script>\n    document.addEventListener('DOMContentLoaded', function() {\n      const carritoBtn = document.querySelector('.carrito-btn');\n      const listadoCompras = document.getElementById('listado-compras');\n\n      carritoBtn.addEventListener('click', function() {\n        listadoCompras.classList.toggle('acciones-carrito');\n      });\n    });\n  </script>")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 11, "<script>\r\n    document.addEventListener('DOMContentLoaded', function() {\r\n      const carritoBtn = document.querySelector('.carrito-btn');\r\n      const listadoCompras = document.getElementById('listado-compras');\r\n\r\n      carritoBtn.addEventListener('click', function() {\r\n        listadoCompras.classList.toggle('acciones-carrito');\r\n      });\r\n    });\r\n  </script>")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}

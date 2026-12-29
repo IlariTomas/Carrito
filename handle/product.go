@@ -4,15 +4,22 @@ import (
 	"log"
 	"net/http"
 	"strconv"
+	"strings"
 
 	sqlc "carrito.com/db/sqlc"
 	"carrito.com/views"
 )
 
+func headerStateFromUser(user sqlc.Usuario) views.HeaderState {
+	return views.HeaderState{
+		IsLoggedIn: true,
+		IsAdmin:    strings.EqualFold(user.Email, "admin@test.com"), // ajustá a tu columna de rol si existe
+	}
+}
+
 // Handler principal con proteccion de login
 func IndexPageHandler(queries *sqlc.Queries) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-
 		if r.URL.Path != "/" {
 			http.NotFound(w, r)
 			return
@@ -25,19 +32,22 @@ func IndexPageHandler(queries *sqlc.Queries) http.HandlerFunc {
 		}
 
 		idInt, err := strconv.Atoi(cookie.Value)
+		if err != nil || idInt <= 0 {
+			http.Redirect(w, r, "/login", http.StatusSeeOther)
+			return
+		}
+
+		user, err := queries.GetUser(r.Context(), int32(idInt))
 		if err != nil {
 			http.Redirect(w, r, "/login", http.StatusSeeOther)
 			return
 		}
 
-		_, err = queries.GetUser(r.Context(), int32(idInt))
-		if err != nil {
-			http.Redirect(w, r, "/login", http.StatusSeeOther)
-			return
+		header := headerStateFromUser(user)
+		if err := views.Layout(header).Render(r.Context(), w); err != nil {
+			log.Printf("Error al renderizar Layout: %v", err)
+			http.Error(w, "Error al renderizar la vista", http.StatusInternalServerError)
 		}
-
-		// Renderizar vista lista
-		views.Layout().Render(r.Context(), w)
 	}
 }
 
@@ -57,13 +67,11 @@ func ProductsHandler(queries *sqlc.Queries) http.HandlerFunc {
 // Producto: POST /products
 func createProdHandler(queries *sqlc.Queries) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-
 		if err := r.ParseForm(); err != nil {
 			http.Error(w, "Error leyendo formulario", http.StatusBadRequest)
 			return
 		}
 
-		// Obtener valores del formulario
 		nombre := r.FormValue("nombre_producto")
 		descripcion := r.FormValue("descripcion")
 		precio := r.FormValue("precio")
@@ -71,7 +79,6 @@ func createProdHandler(queries *sqlc.Queries) http.HandlerFunc {
 		categoria := r.FormValue("categoria")
 		imagen := r.FormValue("imagen")
 
-		// Validación básica
 		if nombre == "" || precio == "" {
 			http.Error(w, "Nombre y Precio son requeridos", http.StatusBadRequest)
 			return
@@ -83,7 +90,6 @@ func createProdHandler(queries *sqlc.Queries) http.HandlerFunc {
 			return
 		}
 
-		// Crear parámetros para sqlc
 		req := sqlc.CreateProdParams{
 			NombreProducto: nombre,
 			Descripcion:    descripcion,
@@ -93,13 +99,11 @@ func createProdHandler(queries *sqlc.Queries) http.HandlerFunc {
 			Imagen:         imagen,
 		}
 
-		// Crear producto en DB
-		_, err = queries.CreateProd(r.Context(), req)
-		if err != nil {
+		if _, err = queries.CreateProd(r.Context(), req); err != nil {
 			http.Error(w, "Error al crear producto: "+err.Error(), http.StatusInternalServerError)
 			return
 		}
-		// Recargar la lista de productos luego de crear uno
+
 		productos, err := queries.ListProd(r.Context())
 		if err != nil {
 			http.Error(w, "Error cargando productos: "+err.Error(), http.StatusInternalServerError)
@@ -107,18 +111,23 @@ func createProdHandler(queries *sqlc.Queries) http.HandlerFunc {
 		}
 
 		w.WriteHeader(http.StatusCreated)
-		views.ProductListDelete(productos).Render(r.Context(), w)
+		if err := views.ProductListDelete(productos).Render(r.Context(), w); err != nil {
+			log.Printf("Error al renderizar ProductListDelete: %v", err)
+		}
 	}
 }
 
 // Producto: GET /products
 func listProdHandler(queries *sqlc.Queries) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		views.ProductView().Render(r.Context(), w)
+		if err := views.ProductView().Render(r.Context(), w); err != nil {
+			log.Printf("Error al renderizar ProductView: %v", err)
+			http.Error(w, "Error al renderizar la vista", http.StatusInternalServerError)
+		}
 	}
 }
 
-// PRODUCTOS INDIVIDAULES
+// PRODUCTOS INDIVIDUALES
 func ProductHandler(queries *sqlc.Queries) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		switch r.Method {
@@ -133,15 +142,14 @@ func ProductHandler(queries *sqlc.Queries) http.HandlerFunc {
 // Producto: DELETE /products/{id}
 func deleteProdHandler(queries *sqlc.Queries) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		idStr := r.URL.Path[len("/products/"):]
+		idStr := strings.TrimPrefix(r.URL.Path, "/products/")
 		id, err := strconv.Atoi(idStr)
-		if err != nil {
+		if err != nil || id <= 0 {
 			http.Error(w, "ID de producto inválido", http.StatusBadRequest)
 			return
 		}
 
-		err = queries.DeleteProd(r.Context(), int32(id))
-		if err != nil {
+		if err = queries.DeleteProd(r.Context(), int32(id)); err != nil {
 			http.Error(w, "Error al eliminar producto: "+err.Error(), http.StatusInternalServerError)
 			return
 		}
@@ -152,71 +160,61 @@ func deleteProdHandler(queries *sqlc.Queries) http.HandlerFunc {
 			return
 		}
 
-		w.WriteHeader(http.StatusCreated)
-		views.ProductListDelete(productos).Render(r.Context(), w)
+		w.WriteHeader(http.StatusOK)
+		if err := views.ProductListDelete(productos).Render(r.Context(), w); err != nil {
+			log.Printf("Error al renderizar ProductListDelete: %v", err)
+		}
 	}
 }
 
-// handler para  /list-products (HTMX/templ)
-
+// Handler para /list-products (HTMX/templ)
 func ListProductsHandler(queries *sqlc.Queries) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		sortBy := r.URL.Query().Get("sort")
-		var (
-			productos []sqlc.Producto
-			err       error
-		)
-
-		switch sortBy {
-		case "price-asc":
-			productos, err = queries.ListProductsByPriceAsc(r.Context())
-		case "price-desc":
-			productos, err = queries.ListProductsByPriceDesc(r.Context())
-		default:
-			productos, err = queries.ListProd(r.Context())
-		}
-
+		productos, err := fetchSortedProducts(r, queries)
 		if err != nil {
 			log.Printf("Error al obtener productos para templ: %v", err)
 			http.Error(w, "Error al obtener productos: "+err.Error(), http.StatusInternalServerError)
 			return
 		}
 
-		componente := views.ProductList(productos)
-		componente.Render(r.Context(), w)
+		if err := views.ProductList(productos).Render(r.Context(), w); err != nil {
+			log.Printf("Error al renderizar ProductList: %v", err)
+		}
 	}
 }
 
 func ListProductsViewHandler(queries *sqlc.Queries) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		sortBy := r.URL.Query().Get("sort")
-		var (
-			productos []sqlc.Producto
-			err       error
-		)
-
-		switch sortBy {
-		case "price-asc":
-			productos, err = queries.ListProductsByPriceAsc(r.Context())
-		case "price-desc":
-			productos, err = queries.ListProductsByPriceDesc(r.Context())
-		default:
-			productos, err = queries.ListProd(r.Context())
-		}
-
+		productos, err := fetchSortedProducts(r, queries)
 		if err != nil {
 			log.Printf("Error al obtener productos para templ: %v", err)
 			http.Error(w, "Error al obtener productos: "+err.Error(), http.StatusInternalServerError)
 			return
 		}
 
-		componente := views.ProductListDelete(productos)
-		componente.Render(r.Context(), w)
+		if err := views.ProductListDelete(productos).Render(r.Context(), w); err != nil {
+			log.Printf("Error al renderizar ProductListDelete: %v", err)
+		}
+	}
+}
+
+func fetchSortedProducts(r *http.Request, queries *sqlc.Queries) ([]sqlc.Producto, error) {
+	switch r.URL.Query().Get("sort") {
+	case "price-asc":
+		return queries.ListProductsByPriceAsc(r.Context())
+	case "price-desc":
+		return queries.ListProductsByPriceDesc(r.Context())
+	default:
+		return queries.ListProd(r.Context())
 	}
 }
 
 func LayoutHandler(queries *sqlc.Queries) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		views.Layout().Render(r.Context(), w)
+		header := GetHeaderState(r, queries)
+		if err := views.Layout(header).Render(r.Context(), w); err != nil {
+			log.Printf("Error al renderizar Layout: %v", err)
+			http.Error(w, "Error al renderizar la vista", http.StatusInternalServerError)
+		}
 	}
 }

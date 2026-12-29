@@ -4,6 +4,7 @@ import (
 	"log"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	sqlc "carrito.com/db/sqlc"
@@ -14,9 +15,9 @@ import (
 func LoginHandler(queries *sqlc.Queries) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodPost {
-			ProcessLoginHandler(queries)(w, r) // Procesar el formulario (POST)
+			ProcessLoginHandler(queries)(w, r)
 		} else {
-			getLoginHandler()(w, r) // Mostrar el formulario (GET)
+			getLoginHandler()(w, r)
 		}
 	}
 }
@@ -34,23 +35,22 @@ func ProcessLoginHandler(queries *sqlc.Queries) http.HandlerFunc {
 			return
 		}
 
-		email := r.FormValue("email")
-		usuario := r.FormValue("usuario")
+		email := strings.TrimSpace(r.FormValue("email"))
+		usuario := strings.TrimSpace(r.FormValue("usuario"))
 
-		// Validación Mock
-		usuarioValido := false
-		if (email == "admin@test.com" && usuario == "1234") || email != "" {
-			usuarioValido = true
+		if email == "" || usuario == "" {
+			views.AlertError("Completa usuario y email.").Render(r.Context(), w)
+			return
 		}
 
-		// Verificar si el usuario existe en la base de datos
 		user, err := queries.GetUserByEmail(r.Context(), email)
 		if err != nil || user.Email == "" {
 			views.AlertError("Usuario no encontrado. Regístrate primero.").Render(r.Context(), w)
 			return
 		}
 
-		if !usuarioValido {
+		// Mock actual: valida coincidencia básica con el nombre registrado
+		if user.NombreUsuario != usuario {
 			views.AlertError("Credenciales incorrectas. Intenta de nuevo.").Render(r.Context(), w)
 			return
 		}
@@ -65,10 +65,12 @@ func ProcessLoginHandler(queries *sqlc.Queries) http.HandlerFunc {
 func LogoutHandler() http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		cookie := http.Cookie{
-			Name:    "session_token",
-			Value:   "",
-			Expires: time.Now().Add(-1 * time.Hour),
-			Path:    "/",
+			Name:     "session_token",
+			Value:    "",
+			Path:     "/",
+			MaxAge:   -1,
+			Expires:  time.Now().Add(-1 * time.Hour),
+			HttpOnly: true,
 		}
 		http.SetCookie(w, &cookie)
 		http.Redirect(w, r, "/login", http.StatusSeeOther)
@@ -79,9 +81,9 @@ func LogoutHandler() http.HandlerFunc {
 func RegisterHandler(queries *sqlc.Queries) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodPost {
-			ProcessRegisterHandler(queries)(w, r) // Procesar registro (Insert en BD)
+			ProcessRegisterHandler(queries)(w, r)
 		} else {
-			RegisterPageHandler()(w, r) // GET Mostrar página de registro
+			RegisterPageHandler()(w, r)
 		}
 	}
 }
@@ -99,8 +101,8 @@ func ProcessRegisterHandler(queries *sqlc.Queries) http.HandlerFunc {
 			return
 		}
 
-		nombre := r.FormValue("usuario")
-		email := r.FormValue("email")
+		nombre := strings.TrimSpace(r.FormValue("usuario"))
+		email := strings.TrimSpace(r.FormValue("email"))
 
 		if nombre == "" || email == "" {
 			views.AlertError("Nombre y Email son requeridos").Render(r.Context(), w)
@@ -137,4 +139,27 @@ func CrearSesion(w http.ResponseWriter, usuario sqlc.Usuario) {
 	}
 
 	http.SetCookie(w, &cookie)
+}
+
+func GetHeaderState(r *http.Request, queries *sqlc.Queries) views.HeaderState {
+	cookie, err := r.Cookie("session_token")
+	if err != nil {
+		return views.HeaderState{}
+	}
+
+	userID, err := strconv.Atoi(cookie.Value)
+	if err != nil || userID <= 0 {
+		return views.HeaderState{}
+	}
+
+	user, err := queries.GetUser(r.Context(), int32(userID)) // ajustá al nombre de tu query si es distinto
+	if err != nil {
+		return views.HeaderState{IsLoggedIn: true}
+	}
+
+	isAdmin := strings.EqualFold(user.Email, "admin@test.com") // o tu columna de rol si existe en sqlc.Usuario
+	return views.HeaderState{
+		IsLoggedIn: true,
+		IsAdmin:    isAdmin,
+	}
 }
